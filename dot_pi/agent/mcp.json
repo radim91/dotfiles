@@ -1,0 +1,22 @@
+{
+  "mcpServers": {
+    "gimp": {
+      "command": "uvx",
+      "args": [
+        "gimp-mcp-plugin@latest"
+      ],
+      "enabled": false
+    },
+    "chrome-devtools": {
+      "command": "npx",
+      "args": [
+        "-y",
+        "chrome-devtools-mcp@latest",
+        "--executablePath=/usr/bin/chromium",
+        "--no-usage-statistics",
+        "--no-performance-crux"
+      ],
+      "enabled": false
+    }
+  }
+}
