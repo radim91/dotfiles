@@ -61,16 +61,16 @@
         }
       ]
     },
-    "llamacpp-qwen4": {
+    "llamacpp-qwen4-35b": {
       "api": "openai-completions",
       "apiKey": "local",
       "baseUrl": "http://127.0.0.1:18090/v1",
       "models": [
         {
           "contextWindow": 360448,
-          "id": "qwen4",
+          "id": "qwen4-35b",
           "maxTokens": 16384,
-          "name": "qwen4",
+          "name": "Qwen4-35B-A3B (B65, llama-b65 qwen4-35b)",
           "reasoning": true,
           "input": [
             "text",

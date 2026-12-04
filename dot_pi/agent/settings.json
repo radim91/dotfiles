@@ -4,7 +4,7 @@
     "npm:remote-pi",
     "npm:pi-claude-auth"
   ],
-  "defaultProvider": "llamacpp-qwen4",
-  "defaultModel": "qwen4",
+  "defaultProvider": "llamacpp-qwen4-35b",
+  "defaultModel": "qwen4-35b",
   "hideThinkingBlock": true
 }

@@ -1,19 +1,19 @@
 #!/usr/bin/env bash
 # llama-server pinned to the Arc Pro B65 eGPU.
-# Usage: llama-b65 [qwen4|gemma|inkling|path/to/model.gguf] [extra llama-server args...]
+# Usage: llama-b65 [qwen4-35b|gemma|inkling|path/to/model.gguf] [extra llama-server args...]
 #
 # Backend and port are chosen per model (qwen measured 2026-11-19 on the B65).
 # Ports are kept out of the usual web-dev range (3000/5173/8000/8080...):
 #   gemma           -> SYCL build, port 18086  (Gemma 4 12B, Czech transcript clean-up, thinking off)
 #   inkling         -> Vulkan build, port 18088 (Inkling 2 Mini; ~7x faster than SYCL here, see the case)
-#   qwen4           -> SYCL build, port 18090 (Qwen4-35B-A3B, MoE A3B, engram table in CPU RAM)
+#   qwen4-35b         -> SYCL build, port 18090 (Qwen4-35B-A3B, MoE A3B, engram table in CPU RAM)
 # Any other .gguf path runs on Vulkan, port 18080. Override with BACKEND=sycl|vulkan.
 set -euo pipefail
 
 SRC="$HOME/src/llama.cpp"
 MODELS="$HOME/models"
 
-case "${1:-qwen4}" in
+case "${1:-qwen4-35b}" in
     gemma) MODEL="$MODELS/gemma-4-12b-it-Q6_K.gguf"; DEF_BACKEND=sycl; PORT=18086
            CTX=32768
            # Rewriting Czech speech transcripts: low temperature, thinking off.
@@ -21,7 +21,7 @@ case "${1:-qwen4}" in
            SAMPLING=(--temp 0.2 --reasoning off)
            MTP="$MODELS/MTP/mtp-gemma-4-12b-it.gguf"
            if [ -f "$MTP" ] && [ -z "${NO_MTP:-}" ]; then SAMPLING+=(--spec-type draft-mtp --spec-draft-model "$MTP"); fi ;;
-    qwen4)   MODEL="$MODELS/qwen4-35b-a3b/UD-Q3_K_XL/Qwen4-35B-A3B-UD-Q3_K_XL-00001-of-00002.gguf"
+    qwen4-35b)   MODEL="$MODELS/qwen4-35b-a3b/UD-Q3_K_XL/Qwen4-35B-A3B-UD-Q3_K_XL-00001-of-00002.gguf"
              # Qwen4-35B-A3B (arch qwen4exp, MoE ~3B active, 1M ctx, multimodal). Two shards:
              #   file 1 = backbone UD-Q3_K_XL (~27 GB) -> VRAM
              #   file 2 = engram per-layer n-gram table (IQ4_NL ~11.5 GB) -> CPU RAM via -ot
@@ -71,7 +71,7 @@ case "${1:-qwen4}" in
            fi ;;
     *)     MODEL="$1"; DEF_BACKEND=vulkan; PORT=18080; CTX=65536; SAMPLING=() ;;
 esac
-# Per-model extra args (e.g. qwen4's engram table -> CPU). Default empty.
+# Per-model extra args (e.g. qwen4-35b's engram table -> CPU). Default empty.
 EXTRA_ARGS=${EXTRA_ARGS:-()}
 [ $# -gt 0 ] && shift
 BACKEND="${BACKEND:-$DEF_BACKEND}"

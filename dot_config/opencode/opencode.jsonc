@@ -67,14 +67,14 @@
         },
       },
     },
-    "llamacpp-qwen4": {
+    "llamacpp-qwen4-35b": {
       "name": "llama.cpp Qwen4-35B-A3B UD-Q3_K_XL (B65)",
       "package": "@opencode/ai/providers/openai-compatible",
       "settings": {
         "baseURL": "http://127.0.0.1:18090/v1",
       },
       "models": {
-        "qwen4": {
+        "qwen4-35b": {
           "name": "Qwen4-35B-A3B UD-Q3_K_XL (local)",
           "limit": { "context": 163840, "output": 16384 },
           "capabilities": { "tools": true },
@@ -82,7 +82,7 @@
       },
     },
   },
-  "model": "llamacpp-qwen4/qwen4",
+  "model": "llamacpp-qwen4-35b/qwen4-35b",
   "mcp": {
     "servers": {
       "gimp": {
