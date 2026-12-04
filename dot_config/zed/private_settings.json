@@ -7,6 +7,11 @@
 // custom settings, run `zed: open default settings` from the
 // command palette (cmd-shift-p / ctrl-shift-p)
 {
+  "language_models": {
+    "llama.cpp": {
+      "api_url": "http://localhost:18090"
+    }
+  },
   "lsp_results_location": "multi_buffer",
   "use_system_window_tabs": false,
   "title_bar": {
@@ -101,8 +106,8 @@
     "dock": "right",
     "default_model": {
       "enable_thinking": false,
-      "provider": "ollama",
-      "model": "qwen3.5:9b",
+      "provider": "llama.cpp",
+      "model": "/home/radim/models/qwen38-pi-merged/Qwen3.8-27B-pi-merged-UD-Q4_K_M.gguf",
     },
     "favorite_models": [],
     "model_parameters": [],
