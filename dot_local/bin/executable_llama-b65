@@ -1,51 +1,33 @@
 #!/usr/bin/env bash
 # llama-server pinned to the Arc Pro B65 eGPU.
-# Usage: llama-b65 [qwen|qwen-oc|qwen-pi|medpsy|gemma|inkling|path/to/model.gguf] [extra llama-server args...]
+# Usage: llama-b65 [qwen-pi|gemma|inkling|path/to/model.gguf] [extra llama-server args...]
 #
 # Backend and port are chosen per model (qwen measured 2026-11-19 on the B65).
 # Ports are kept out of the usual web-dev range (3000/5173/8000/8080...):
-#   qwen-oc (default) -> SYCL build, port 18087  (qwen + opencode LoRA adapter, thinking off)
-#   qwen-pi         -> SYCL build, port 18089  (qwen + pi LoRA adapter, thinking off; for the pi harness)
-#   qwen            -> SYCL build, port 18081  (base model with thinking; SYCL ~35 % faster than Vulkan)
-#   medpsy          -> SYCL build, port 18085  (MedPsy-4B, medical Q&A, English only)
+#   qwen-pi         -> SYCL build, port 18089  (qwen with the pi LoRA merged in, thinking off; for the pi harness)
 #   gemma           -> SYCL build, port 18086  (Gemma 4 12B, Czech transcript clean-up, thinking off)
 #   inkling         -> Vulkan build, port 18088 (Inkling 2 Mini; ~7x faster than SYCL here, see the case)
+#   qwen4           -> SYCL build, port 18090 (Qwen4-35B-A3B, MoE A3B, engram table in CPU RAM)
 # Any other .gguf path runs on Vulkan, port 18080. Override with BACKEND=sycl|vulkan.
 set -euo pipefail
 
 SRC="$HOME/src/llama.cpp"
 MODELS="$HOME/models"
 
-case "${1:-qwen-oc}" in
-    qwen)  MODEL="$MODELS/Qwen3.8-27B-UD-Q4_K_M.gguf";    DEF_BACKEND=sycl;   PORT=18081
-           CTX=131072  # hybrid SSM/attention model, KV cache tiny; native max is 262144
-           SAMPLING=(--temp 1.0 --top-p 0.95 --top-k 20)
-           # MTP head: 16 -> 36 tok/s on code generation (~79 % of drafted tokens accepted).
-           # Disable with NO_MTP=1.
-           MTP="$MODELS/MTP/mtp-Qwen3.8-27B-Q4_0.gguf"
-           if [ -f "$MTP" ] && [ -z "${NO_MTP:-}" ]; then SAMPLING+=(--spec-type draft-mtp --spec-draft-model "$MTP"); fi ;;
-    qwen-oc) MODEL="$MODELS/Qwen3.8-27B-UD-Q4_K_M.gguf";  DEF_BACKEND=sycl;   PORT=18087
-           CTX=131072
-           # harness-hub/Qwen3.8-27B-opencode-adapted: LoRA trained with RL for the opencode harness.
-           # Thinking stays off (as trained; on adds ~6x tokens for no significant gain) and the
-           # sampling is the training one. Trained on BF16 weights; on Q4_K_M it may drift.
-           SAMPLING=(--temp 0.8 --top-p 1.0 --top-k 0
-                     --lora "$MODELS/lora-qwen38-opencode/Qwen3.8-27B-opencode-lora-F16.gguf"
-                     --reasoning off)
-           MTP="$MODELS/MTP/mtp-Qwen3.8-27B-Q4_0.gguf"
-           if [ -f "$MTP" ] && [ -z "${NO_MTP:-}" ]; then SAMPLING+=(--spec-type draft-mtp --spec-draft-model "$MTP"); fi ;;
-    qwen-pi) MODEL="$MODELS/Qwen3.8-27B-UD-Q4_K_M.gguf";  DEF_BACKEND=sycl;   PORT=18089
-           CTX=131072
+case "${1:-qwen-pi}" in
+    qwen-pi) MODEL="$MODELS/qwen38-pi-merged/Qwen3.8-27B-pi-merged-UD-Q4_K_M.gguf"; DEF_BACKEND=sycl; PORT=18089
+           # Context vs. VRAM (32 GB B65, MTP + mmproj loaded), measured 2026-11-27:
+           #   f16 KV,  256K -> compute buffer fails to allocate (VRAM full)
+           #   q8_0 KV, 256K -> fits (~1.1 GB left) but prompt processing ~30 % slower (456 vs 669 tok/s)
+           #   f16 KV,  160K -> chosen: full prompt speed, see the notes for the measured headroom
+           # Do NOT quantize the MTP draft KV (-ctkd/-ctvd): its compute buffer grows and it OOMs.
+           CTX=163840
            # harness-hub/Qwen3.8-27B-pi-adapted: the same kind of LoRA, trained with RL inside pi.
            # Same settings as qwen-oc (thinking off, temp 0.8 as in training).
-           SAMPLING=(--temp 0.8 --top-p 1.0 --top-k 0
-                     --lora "$MODELS/lora-qwen38-pi/Qwen3.8-27B-pi-lora-F16.gguf"
-                     --reasoning off)
+           # Merged 2026-11-27 instead of --lora (the runtime LoRA cost ~30 % prompt / ~12 % gen speed).
+           SAMPLING=(--temp 0.8 --top-p 1.0 --top-k 0 --reasoning off)
            MTP="$MODELS/MTP/mtp-Qwen3.8-27B-Q4_0.gguf"
            if [ -f "$MTP" ] && [ -z "${NO_MTP:-}" ]; then SAMPLING+=(--spec-type draft-mtp --spec-draft-model "$MTP"); fi ;;
-    medpsy) MODEL="$MODELS/medpsy-4b-q8_0.gguf"; DEF_BACKEND=sycl; PORT=18085
-           CTX=32768   # plain transformer (Qwen3-4B): KV ~150 KB/token, ~4.6 GiB at 32K (computed, not yet run on the B65)
-           SAMPLING=(--temp 0.6 --top-p 0.95 --top-k 20) ;;  # as evaluated by the authors
     gemma) MODEL="$MODELS/gemma-4-12b-it-Q6_K.gguf"; DEF_BACKEND=sycl; PORT=18086
            CTX=32768
            # Rewriting Czech speech transcripts: low temperature, thinking off.
@@ -53,12 +35,41 @@ case "${1:-qwen-oc}" in
            SAMPLING=(--temp 0.2 --reasoning off)
            MTP="$MODELS/MTP/mtp-gemma-4-12b-it.gguf"
            if [ -f "$MTP" ] && [ -z "${NO_MTP:-}" ]; then SAMPLING+=(--spec-type draft-mtp --spec-draft-model "$MTP"); fi ;;
+    qwen4)   MODEL="$MODELS/qwen4-35b-a3b/UD-Q3_K_XL/Qwen4-35B-A3B-UD-Q3_K_XL-00001-of-00002.gguf"
+             # Qwen4-35B-A3B (arch qwen4exp, MoE ~3B active, 1M ctx, multimodal). Two shards:
+             #   file 1 = backbone UD-Q3_K_XL (~27 GB) -> VRAM
+             #   file 2 = engram per-layer n-gram table (IQ4_NL ~11.5 GB) -> CPU RAM via -ot
+             # Total ~38 GB does NOT fit 32 GB VRAM, so the table is pinned to host RAM
+             # (30 GiB free on this box is enough; n-gram lookup is host-side, decode unaffected).
+             # Engram table loaded as a --ple shard (== --shard); needs llama.cpp with #31185/#33626.
+             DEF_BACKEND=sycl; PORT=18090
+             CTX=360448  # 352K = measured ceiling (2026-12-04, binary search on the B65):
+                         #   1M    -> KV cache alone needs 18 GiB, OOM (KV ~18 MiB per 1K tokens)
+                         #   512K  -> KV fits (~9 GiB) but the 4.9 GiB pp compute buffer (-ub 2048) OOMs
+                         #   384K  -> KV + compute fit, then the mmproj (858 MiB, loads last) OOMs
+                         #   352K  -> everything fits, server up, 42 tok/s decode
+                         # NO_MMPROJ=1 frees ~0.9 GB if 384K is ever needed without vision.
+             # Agent profile: thinking on (reasoning_effort high by default in the jinja template),
+             # temp per the model card. Cap output so a runaway reasoning loop ends on its own.
+             SAMPLING=(--temp 1.0 --top-p 0.95 --top-k 20 --min-p 0.0 -n 16384)
+             # Engram table shard: file 2 of the quant (the IQ4_NL n-gram table).
+             PLE="$MODELS/qwen4-35b-a3b/UD-Q3_K_XL/Qwen4-35B-A3B-UD-Q3_K_XL-00002-of-00002.gguf"
+             # MTP: NOT wired up (open llama.cpp bugs #30860/#30696/#33673 for qwen4exp draft-mtp).
+             # Vision projector (mmproj F16) for image input.
+             MMPROJ="$MODELS/qwen4-35b-a3b/mmproj-F16.gguf"
+             # Force the engram table to host RAM; backbone stays on the GPU.
+             EXTRA_ARGS=(-ot per_layer_token_embd=CPU)
+             if [ -f "$PLE" ] && [ -z "${NO_PLE:-}" ]; then EXTRA_ARGS+=(--ple "$PLE"); fi
+             if [ -f "$MMPROJ" ] && [ -z "${NO_MMPROJ:-}" ]; then SAMPLING+=(--mmproj "$MMPROJ"); fi ;;
     inkling) MODEL="$MODELS/Inkling-2-Mini-UD-Q4_K_M.gguf"; DEF_BACKEND=vulkan; PORT=18088
-           # Measured 2026-11-25 on the B65, 7.1K-token prompt (llama.cpp 36d818e):
-           #   Vulkan          376 tok/s prompt, 19.2 tok/s generation
+           # Measured 2026-11-30 on the B65, llama-bench pp7168 / tg128:
+           #   Vulkan 36d818e, FA off  446 tok/s prompt, 21.1 tok/s generation
+           #   Vulkan 36d818e, FA on   456 tok/s prompt, 20.6 tok/s
+           #   Vulkan 15fcfc7, FA on   529 tok/s prompt, 21.0 tok/s  <- used (FA compact bias, f89a243)
+           # Older (2026-11-25, 36d818e, 7.1K prompt via server):
            #   Vulkan + DSpark 325 tok/s prompt, 12.4 tok/s (~48 % of drafts accepted) -> slower
            #   SYCL             53 tok/s prompt,  3.7 tok/s (graph split into 290 parts, ops fall back to CPU)
-           CTX=65536   # native max is 1M; raise once VRAM use on the B65 is known
+           CTX=163840  # 160K (native max is 1M); must match limit.context / contextWindow in opencode + pi
            # Thinking Machines Inkling 2 Mini (MoE 26.4B / 3.4B active, looped middle layers).
            # Unsloth "Mainline_Support" GGUF (needs llama.cpp with #32704). Not for Czech.
            # Reasoning cannot be fully disabled and can loop while debugging -> cap the output
@@ -74,10 +85,12 @@ case "${1:-qwen-oc}" in
            fi ;;
     *)     MODEL="$1"; DEF_BACKEND=vulkan; PORT=18080; CTX=65536; SAMPLING=() ;;
 esac
+# Per-model extra args (e.g. qwen4's engram table -> CPU). Default empty.
+EXTRA_ARGS=${EXTRA_ARGS:-()}
 # Vision projector: without it llama-server rejects image input
 # ("image input is not supported"), e.g. GIMP MCP get_state_snapshot. Disable with NO_MMPROJ=1.
-case "${1:-qwen-oc}" in
-    qwen|qwen-oc) MMPROJ="$MODELS/mmproj/mmproj-Qwen3.8-27B-F16.gguf"
+case "${1:-qwen-pi}" in
+    qwen-pi) MMPROJ="$MODELS/mmproj/mmproj-Qwen3.8-27B-F16.gguf"
            if [ -f "$MMPROJ" ] && [ -z "${NO_MMPROJ:-}" ]; then SAMPLING+=(--mmproj "$MMPROJ"); fi ;;
 esac
 [ $# -gt 0 ] && shift
@@ -92,7 +105,17 @@ export VK_LOADER_DRIVERS_SELECT="${VK_LOADER_DRIVERS_SELECT:-*intel*}"
 if [ "$BACKEND" = sycl ]; then
     # oneAPI runtime libraries (setvars.sh trips over `set -u`).
     set +u; source /opt/intel/oneapi/setvars.sh >/dev/null 2>&1 || true; set -u
-    BIN="$SRC/build-sycl-dnn/bin/llama-server"
+    BIN="$SRC/build-sycl-new/bin/llama-server"
+    # Qwen3.8 (Gated DeltaNet hybrid) + MTP: since llama.cpp d35dc4d ("GDN: use replay instead of
+    # rollback", #31669) speculative decoding needs GDN replay. SYCL still does not implement it
+    # at b12858 (ggml-sycl.cpp: GGML_OP_GATED_DELTA_NET returns false when op param 1 != 0,
+    # "replay of pending tokens (op param 1) is not implemented"). The op falls back to the CPU:
+    # measured 2026-11-27, 8K prompt, MTP on: 36d818e 151 tok/s prompt / 9 tok/s gen,
+    # c212d25 (last good) 609 / 26. Use the pinned worktree until SYCL supports the replay.
+    # Override: SYCL_SRC=...
+    if [[ "$MODEL" == *Qwen3.8* && " ${SAMPLING[*]} " == *" draft-mtp "* ]]; then
+        BIN="${SYCL_SRC:-$HOME/src/llama.cpp-sycl-c212d25}/build-sycl-dnn/bin/llama-server"
+    fi
     PATTERN='Arc'
     FA=on
     # Larger micro-batch: prompt processing ~+50 % on SYCL (490 -> 730 tok/s on Qwen).
@@ -100,7 +123,16 @@ if [ "$BACKEND" = sycl ]; then
 else
     BIN="$SRC/build-vulkan/bin/llama-server"
     PATTERN='BMG'
-    FA=off   # on Vulkan, flash attention makes prompt processing ~3x slower
+    FA=off   # on Vulkan, flash attention makes prompt processing ~3x slower (not on Inkling, below)
+    # Inkling: pinned worktree at 15fcfc7 (= a386950^) with FA on, +19 % prompt speed vs FA off.
+    # Do NOT move past a386950 ("ggml: support quant scales for fp8 and nvfp4", #28898): Vulkan
+    # supports_op then rejects scaled nvfp4 matmuls, the 40 nvfp4 expert tensors of this GGUF go
+    # to the CPU and speed drops to 14 tok/s prompt / 5 tok/s gen (checked at aa631e0).
+    # Override: VK_SRC=...
+    if [[ "$MODEL" == *Inkling-2* ]]; then
+        BIN="${VK_SRC:-$HOME/src/llama.cpp-vk-15fcfc7}/build-vulkan/bin/llama-server"
+        FA=on
+    fi
     BATCH=() # larger micro-batch gains only ~5 % on Vulkan
 fi
 
@@ -114,5 +146,5 @@ fi
 echo "B65 = $DEV ($BACKEND), port $PORT, model = $MODEL" >&2
 
 exec "$BIN" -m "$MODEL" --device "$DEV" -ngl 99 \
-    --jinja -fa "$FA" -np 1 -c "$CTX" "${BATCH[@]}" "${SAMPLING[@]}" \
+    --jinja -fa "$FA" -np 1 -c "$CTX" "${BATCH[@]}" "${SAMPLING[@]}" "${EXTRA_ARGS[@]}" \
     --host 127.0.0.1 --port "$PORT" "$@"
