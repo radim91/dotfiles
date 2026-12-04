@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # llama-server pinned to the Arc Pro B65 eGPU.
-# Usage: llama-b65 [qwen-pi|gemma|inkling|path/to/model.gguf] [extra llama-server args...]
+# Usage: llama-b65 [qwen4|qwen-pi|gemma|inkling|path/to/model.gguf] [extra llama-server args...]
 #
 # Backend and port are chosen per model (qwen measured 2026-11-19 on the B65).
 # Ports are kept out of the usual web-dev range (3000/5173/8000/8080...):
@@ -14,7 +14,7 @@ set -euo pipefail
 SRC="$HOME/src/llama.cpp"
 MODELS="$HOME/models"
 
-case "${1:-qwen-pi}" in
+case "${1:-qwen4}" in
     qwen-pi) MODEL="$MODELS/qwen38-pi-merged/Qwen3.8-27B-pi-merged-UD-Q4_K_M.gguf"; DEF_BACKEND=sycl; PORT=18089
            # Context vs. VRAM (32 GB B65, MTP + mmproj loaded), measured 2026-11-27:
            #   f16 KV,  256K -> compute buffer fails to allocate (VRAM full)
@@ -89,7 +89,7 @@ esac
 EXTRA_ARGS=${EXTRA_ARGS:-()}
 # Vision projector: without it llama-server rejects image input
 # ("image input is not supported"), e.g. GIMP MCP get_state_snapshot. Disable with NO_MMPROJ=1.
-case "${1:-qwen-pi}" in
+case "${1:-qwen4}" in
     qwen-pi) MMPROJ="$MODELS/mmproj/mmproj-Qwen3.8-27B-F16.gguf"
            if [ -f "$MMPROJ" ] && [ -z "${NO_MMPROJ:-}" ]; then SAMPLING+=(--mmproj "$MMPROJ"); fi ;;
 esac

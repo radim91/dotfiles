@@ -1,0 +1,10 @@
+{
+  "lastChangelogVersion": "1.6.1",
+  "packages": [
+    "npm:remote-pi",
+    "npm:pi-claude-auth"
+  ],
+  "defaultProvider": "llamacpp-qwen4",
+  "defaultModel": "qwen4",
+  "hideThinkingBlock": true
+}
