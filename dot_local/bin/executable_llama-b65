@@ -13,6 +13,10 @@ set -euo pipefail
 SRC="$HOME/src/llama.cpp"
 MODELS="$HOME/models"
 
+# Per-model extra args (e.g. qwen4-35b's engram table -> CPU). Must be a real array:
+# an unset variable expanded as "${EXTRA_ARGS[@]}" would be passed as a literal "()".
+EXTRA_ARGS=()
+
 case "${1:-qwen4-35b}" in
     gemma) MODEL="$MODELS/gemma-4-12b-it-Q6_K.gguf"; DEF_BACKEND=sycl; PORT=18086
            CTX=32768
@@ -71,8 +75,6 @@ case "${1:-qwen4-35b}" in
            fi ;;
     *)     MODEL="$1"; DEF_BACKEND=vulkan; PORT=18080; CTX=65536; SAMPLING=() ;;
 esac
-# Per-model extra args (e.g. qwen4-35b's engram table -> CPU). Default empty.
-EXTRA_ARGS=${EXTRA_ARGS:-()}
 [ $# -gt 0 ] && shift
 BACKEND="${BACKEND:-$DEF_BACKEND}"
 
