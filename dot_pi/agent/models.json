@@ -70,7 +70,7 @@
           "contextWindow": 98304,
           "id": "qwen4-35b",
           "maxTokens": 16384,
-          "name": "Qwen4-35B-A3B UD-Q4_K_XL + MTP (B65, llama-b65 qwen4-35b)",
+          "name": "Qwen 35B Q4",
           "reasoning": true,
           "input": [
             "text",
