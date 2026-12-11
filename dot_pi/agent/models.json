@@ -61,6 +61,20 @@
         }
       ]
     },
+    "llamacpp-prelude": {
+      "api": "openai-completions",
+      "apiKey": "local",
+      "baseUrl": "http://127.0.0.1:18089/v1",
+      "models": [
+        {
+          "contextWindow": 65536,
+          "id": "prelude",
+          "maxTokens": 16384,
+          "name": "Prelude 9B SFT Q8 (B65, llama-b65 prelude)",
+          "reasoning": true
+        }
+      ]
+    },
     "llamacpp-qwen4-35b": {
       "api": "openai-completions",
       "apiKey": "local",
@@ -70,7 +84,7 @@
           "contextWindow": 98304,
           "id": "qwen4-35b",
           "maxTokens": 16384,
-          "name": "Qwen 35B Q4",
+          "name": "qwen4-35b",
           "reasoning": true,
           "input": [
             "text",
