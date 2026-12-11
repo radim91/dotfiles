@@ -47,20 +47,6 @@
         }
       ]
     },
-    "llamacpp-inkling": {
-      "api": "openai-completions",
-      "apiKey": "local",
-      "baseUrl": "http://127.0.0.1:18088/v1",
-      "models": [
-        {
-          "contextWindow": 163840,
-          "id": "inkling-2-mini",
-          "maxTokens": 16384,
-          "name": "Inkling 2 Mini (B65, llama-b65 inkling)",
-          "reasoning": true
-        }
-      ]
-    },
     "llamacpp-prelude": {
       "api": "openai-completions",
       "apiKey": "local",
@@ -70,7 +56,7 @@
           "contextWindow": 65536,
           "id": "prelude",
           "maxTokens": 16384,
-          "name": "Prelude 9B SFT Q8 (B65, llama-b65 prelude)",
+          "name": "prelude",
           "reasoning": true
         }
       ]

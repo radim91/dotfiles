@@ -1,12 +1,11 @@
 #!/usr/bin/env bash
 # llama-server pinned to the Arc Pro B65 eGPU.
-# Usage: llama-b65 [qwen4-35b|gemma|inkling|prelude|path/to/model.gguf] [extra llama-server args...]
+# Usage: llama-b65 [qwen4-35b|gemma|prelude|path/to/model.gguf] [extra llama-server args...]
 # (qwen4-35b = the Q4_K_XL quant; the old UD-Q3_K_XL was deleted 2026-12-07.)
 #
 # Backend and port are chosen per model (qwen measured 2026-11-19 on the B65).
 # Ports are kept out of the usual web-dev range (3000/5173/8000/8080...):
 #   gemma           -> SYCL build, port 18086  (Gemma 4 12B, Czech transcript clean-up, thinking off)
-#   inkling         -> Vulkan build, port 18088 (Inkling 2 Mini; ~7x faster than SYCL here, see the case)
 #   qwen4-35b         -> SYCL build, port 18090 (Qwen4-35B-A3B UD-Q4_K_XL + updated MTP, engram table in CPU RAM)
 #   prelude         -> SYCL build, port 18089 (OpenEuroLLM Prelude 9B SFT Q8_0, European languages incl. Czech)
 # Any other .gguf path runs on Vulkan, port 18080. Override with BACKEND=sycl|vulkan.
@@ -66,28 +65,6 @@ case "${1:-qwen4-35b}" in
            CTX=65536
            # No published sampling; Qwen3 thinking defaults.
            SAMPLING=(--temp 0.6 --top-p 0.95 --top-k 20 -n 16384) ;;
-    inkling) MODEL="$MODELS/Inkling-2-Mini-UD-Q4_K_M.gguf"; DEF_BACKEND=vulkan; PORT=18088
-           # Measured 2026-11-30 on the B65, llama-bench pp7168 / tg128:
-           #   Vulkan 36d818e, FA off  446 tok/s prompt, 21.1 tok/s generation
-           #   Vulkan 36d818e, FA on   456 tok/s prompt, 20.6 tok/s
-           #   Vulkan 15fcfc7, FA on   529 tok/s prompt, 21.0 tok/s  <- used (FA compact bias, f89a243)
-           # Older (2026-11-25, 36d818e, 7.1K prompt via server):
-           #   Vulkan + DSpark 325 tok/s prompt, 12.4 tok/s (~48 % of drafts accepted) -> slower
-           #   SYCL             53 tok/s prompt,  3.7 tok/s (graph split into 290 parts, ops fall back to CPU)
-           CTX=163840  # 160K (native max is 1M); must match limit.context / contextWindow in opencode + pi
-           # Thinking Machines Inkling 2 Mini (MoE 26.4B / 3.4B active, looped middle layers).
-           # Unsloth "Mainline_Support" GGUF (needs llama.cpp with #32704). Not for Czech.
-           # Reasoning cannot be fully disabled and can loop while debugging -> cap the output
-           # per request (-n) so a runaway answer ends on its own.
-           SAMPLING=(--temp 1.0 --top-p 1.0 --top-k 0 --min-p 0 -n 16384)
-           # SYCL only: -ub 2048 needs a ~27.5 GB compute buffer on this model (looped layers, 200k vocab).
-           UBATCH=512
-           # DSpark drafter (llama.cpp #32218): opt-in with DSPARK=1, it slows the B65 down (see above).
-           MTP="$MODELS/dspark-Inkling-2-Mini-Q8_0.gguf"
-           if [ -f "$MTP" ] && [ -n "${DSPARK:-}" ]; then
-               SAMPLING+=(--spec-type draft-dspark --spec-draft-model "$MTP" --spec-draft-n-max 3
-                          --spec-draft-sampling probabilistic)
-           fi ;;
     *)     MODEL="$1"; DEF_BACKEND=vulkan; PORT=18080; CTX=65536; SAMPLING=() ;;
 esac
 [ $# -gt 0 ] && shift
@@ -110,16 +87,7 @@ if [ "$BACKEND" = sycl ]; then
 else
     BIN="$SRC/build-vulkan/bin/llama-server"
     PATTERN='BMG'
-    FA=off   # on Vulkan, flash attention makes prompt processing ~3x slower (not on Inkling, below)
-    # Inkling: pinned worktree at 15fcfc7 (= a386950^) with FA on, +19 % prompt speed vs FA off.
-    # Do NOT move past a386950 ("ggml: support quant scales for fp8 and nvfp4", #28898): Vulkan
-    # supports_op then rejects scaled nvfp4 matmuls, the 40 nvfp4 expert tensors of this GGUF go
-    # to the CPU and speed drops to 14 tok/s prompt / 5 tok/s gen (checked at aa631e0).
-    # Override: VK_SRC=...
-    if [[ "$MODEL" == *Inkling-2* ]]; then
-        BIN="${VK_SRC:-$HOME/src/llama.cpp-vk-15fcfc7}/build-vulkan/bin/llama-server"
-        FA=on
-    fi
+    FA=off   # on Vulkan, flash attention makes prompt processing ~3x slower
     BATCH=() # larger micro-batch gains only ~5 % on Vulkan
 fi
 
